@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="App.Contracts/App.Contracts.csproj" />
   <Project Path="App.Application/App.Application.csproj" />
   <Project Path="App.Application.Tests/App.Application.Tests.csproj" />
   <Project Path="App.Domain.Tests/App.Domain.Tests.csproj" />
@@ -6,4 +7,5 @@
   <Project Path="App.Infrastructure.Tests/App.Infrastructure.Tests.csproj" />
   <Project Path="App.Infrastructure/App.Infrastructure.csproj" />
   <Project Path="App.Web/App.Web.csproj" />
+  <Project Path="App.Web.Client/App.Web.Client.csproj" />
 </Solution>

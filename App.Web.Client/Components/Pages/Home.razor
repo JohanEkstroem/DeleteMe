@@ -1,0 +1,109 @@
+@page "/"
+@attribute [Authorize]
+@inject HttpClient Http
+
+<PageTitle>TaskMaster</PageTitle>
+
+<section class="todo-page">
+    <div class="page-heading">
+        <div><p class="eyebrow">DIN ATT-GÖRA-LISTA</p><h1>Vad behöver bli gjort?</h1></div>
+        <span class="task-count">@todos.Count @(todos.Count == 1 ? "uppgift" : "uppgifter")</span>
+    </div>
+
+    @if (errorMessage is not null) { <div class="alert alert-danger" role="alert">@errorMessage</div> }
+    @if (isUnauthorized) { <p class="auth-message">Du behöver <a href="/login">logga in</a> för att fortsätta.</p> }
+    else
+    {
+        <div class="todo-grid">
+            <section class="todo-card editor-card">
+                <h2>@(editingId is null ? "Lägg till en uppgift" : "Redigera uppgift")</h2>
+                <EditForm Model="form" OnValidSubmit="SaveAsync">
+                    <DataAnnotationsValidator />
+                    <div class="field"><label for="todo-title">Titel</label><InputText id="todo-title" class="form-control" @bind-Value="form.Title" /><ValidationMessage For="() => form.Title" /></div>
+                    <div class="field"><label for="todo-description">Beskrivning <span>(valfritt)</span></label><InputTextArea id="todo-description" class="form-control" rows="3" @bind-Value="form.Description" /></div>
+                    <div class="form-actions"><button class="btn btn-primary" type="submit">@(editingId is null ? "Lägg till" : "Spara ändringar")</button>
+                        @if (editingId is not null) { <button class="btn btn-light" type="button" @onclick="CancelEdit">Avbryt</button> }
+                    </div>
+                </EditForm>
+            </section>
+            <section class="todo-card list-card" aria-label="Uppgifter">
+                <h2>Mina uppgifter</h2>
+                @if (isLoading) { <p class="empty-state">Hämtar uppgifter…</p> }
+                else if (todos.Count == 0) { <p class="empty-state">Listan är tom. Lägg till din första uppgift!</p> }
+                else
+                {
+                    <ul class="todo-list">
+                        @foreach (var todo in todos)
+                        {
+                            <li class="todo-item @(todo.IsCompleted ? "completed" : null)" @key="todo.Id">
+                                <button class="completion-button" type="button" aria-label="@(todo.IsCompleted ? "Markera som ej klar" : "Markera som klar")" @onclick="() => ToggleAsync(todo)">@(todo.IsCompleted ? "✓" : "")</button>
+                                <div class="todo-copy"><span class="todo-title">@todo.Title</span>@if (!string.IsNullOrWhiteSpace(todo.Description)) { <span class="todo-description">@todo.Description</span> }</div>
+                                <div class="todo-actions"><button class="text-action" type="button" @onclick="() => Edit(todo)">Ändra</button><button class="text-action delete-action" type="button" @onclick="() => DeleteAsync(todo.Id)">Ta bort</button></div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+    }
+</section>
+
+@code {
+    private List<TodoResponse> todos = [];
+    private TodoForm form = new();
+    private Guid? editingId;
+    private bool isLoading = true;
+    private bool isUnauthorized;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        try
+        {
+            using var response = await Http.GetAsync("api/todos");
+            isUnauthorized = response.StatusCode == System.Net.HttpStatusCode.Unauthorized;
+            if (isUnauthorized) return;
+            response.EnsureSuccessStatusCode();
+            todos = await response.Content.ReadFromJsonAsync<List<TodoResponse>>() ?? [];
+        }
+        catch (HttpRequestException) { errorMessage = "Det gick inte att hämta uppgifterna. Försök igen."; }
+        finally { isLoading = false; }
+    }
+
+    private async Task SaveAsync()
+    {
+        using var response = editingId is Guid id
+            ? await Http.PutAsJsonAsync($"api/todos/{id}", new UpdateTodoRequest { Title = form.Title, Description = form.Description })
+            : await Http.PostAsJsonAsync("api/todos", new CreateTodoRequest { Title = form.Title, Description = form.Description });
+        await FinishRequestAsync(response);
+        if (response.IsSuccessStatusCode) { editingId = null; form = new(); await LoadAsync(); }
+    }
+
+    private void Edit(TodoResponse todo) { editingId = todo.Id; form = new() { Title = todo.Title, Description = todo.Description }; }
+    private void CancelEdit() { editingId = null; form = new(); }
+
+    private async Task ToggleAsync(TodoResponse todo)
+    {
+        using var response = await Http.PatchAsJsonAsync($"api/todos/{todo.Id}/completion", new SetTodoCompletionRequest { IsCompleted = !todo.IsCompleted });
+        await FinishRequestAsync(response);
+        if (response.IsSuccessStatusCode) await LoadAsync();
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        using var response = await Http.DeleteAsync($"api/todos/{id}");
+        await FinishRequestAsync(response);
+        if (response.IsSuccessStatusCode) await LoadAsync();
+    }
+
+    private async Task FinishRequestAsync(HttpResponseMessage response)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized) { isUnauthorized = true; return; }
+        errorMessage = response.IsSuccessStatusCode ? null : "Det gick inte att hantera uppgiften. Försök igen.";
+    }
+
+    private sealed class TodoForm { [Required(ErrorMessage = "Ange en titel.")] public string Title { get; set; } = ""; public string? Description { get; set; } }
+}

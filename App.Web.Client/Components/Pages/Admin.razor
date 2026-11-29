@@ -1,0 +1,178 @@
+@page "/admin"
+@attribute [Authorize(Roles = "Admin")]
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<PageTitle>Administration · TaskMaster</PageTitle>
+<section class="admin-page">
+    <header class="admin-heading">
+        <div><p class="eyebrow">TASKMASTER / ADMIN</p><h1>Överblick</h1><p>Hantera konton och uppgifter från en samlad vy.</p></div>
+        <a class="admin-back-link" href="/">Till min lista</a>
+    </header>
+    @if (errorMessage is not null) { <div class="alert alert-danger" role="alert">@errorMessage</div> }
+    @if (successMessage is not null) { <div class="alert alert-success" role="status">@successMessage</div> }
+    @if (isLoading)
+    {
+        <p class="admin-loading">Hämtar administrationsdata…</p>
+    }
+    else if (dashboard is not null)
+    {
+        <div class="admin-stats">
+            <article class="admin-stat"><span>Konton</span><strong>@dashboard.UserCount</strong><small>@dashboard.Users.Count(user => !user.IsLocked) aktiva</small></article>
+            <article class="admin-stat"><span>Uppgifter</span><strong>@dashboard.TodoCount</strong><small>för alla användare</small></article>
+            <article class="admin-stat"><span>Avklarade</span><strong>@dashboard.CompletedTodoCount</strong><small>@(dashboard.TodoCount == 0 ? 0 : (int)Math.Round(100d * dashboard.CompletedTodoCount / dashboard.TodoCount)) % av alla uppgifter</small></article>
+        </div>
+        <section class="admin-card">
+            <div class="admin-section-heading"><div><p class="eyebrow">KONTON</p><h2>Användare</h2></div><span class="admin-count">@dashboard.Users.Count totalt</span></div>
+            @if (dashboard.Users.Count == 0)
+            {
+                <p class="admin-empty">Inga konton har skapats ännu.</p>
+            }
+            else
+            {
+                <div class="admin-table-wrap"><table class="admin-table">
+                    <thead><tr><th>E-post</th><th>Status</th><th>Uppgifter</th><th>Roll</th><th><span class="visually-hidden">Åtgärder</span></th></tr></thead>
+                    <tbody>@foreach (var user in dashboard.Users)
+                    {
+                        <tr @key="user.Id">
+                            <td class="admin-email">@user.Email</td>
+                            <td><span class="status-pill @(user.IsLocked ? "status-locked" : "status-active")">@(user.IsLocked ? "Spärrat" : "Aktivt")</span></td>
+                            <td>@user.CompletedTodoCount / @user.TodoCount klara</td><td>@(user.IsAdmin ? "Admin" : "Användare")</td>
+                            <td class="admin-actions">
+                                <button class="admin-button" type="button" @onclick="() => ToggleUserLockAsync(user)">@(user.IsLocked ? "Lås upp" : "Spärra")</button>
+                                <button class="admin-button admin-button-danger" type="button" @onclick="() => DeleteUserAsync(user)">Ta bort</button>
+                            </td>
+                        </tr>
+                    }</tbody>
+                </table></div>
+            }
+        </section>
+        <section class="admin-card">
+            <div class="admin-section-heading">
+                <div><p class="eyebrow">ALLA LISTOR</p><h2>Uppgifter</h2></div>
+                <label class="admin-filter"><span>Filtrera konto</span><select class="form-select" @bind="selectedOwnerId"><option value="">Alla konton</option>@foreach (var user in dashboard.Users) { <option value="@user.Id">@user.Email</option> }</select></label>
+            </div>
+            @if (editingTodoId is not null)
+            {
+                <EditForm class="admin-editor" Model="todoForm" OnValidSubmit="SaveTodoAsync">
+                    <DataAnnotationsValidator /><h3>Redigera uppgift</h3>
+                    <div class="admin-editor-fields">
+                        <label>Titel<InputText class="form-control" @bind-Value="todoForm.Title" /><ValidationMessage For="() => todoForm.Title" /></label>
+                        <label>Beskrivning<InputTextArea class="form-control" rows="2" @bind-Value="todoForm.Description" /></label>
+                    </div>
+                    <div class="admin-actions"><button class="admin-button admin-button-primary" type="submit">Spara</button><button class="admin-button" type="button" @onclick="CancelTodoEdit">Avbryt</button></div>
+                </EditForm>
+            }
+            @if (VisibleTodos.Count == 0)
+            {
+                <p class="admin-empty">Inga uppgifter matchar filtret.</p>
+            }
+            else
+            {
+                <div class="admin-table-wrap"><table class="admin-table">
+                    <thead><tr><th>Uppgift</th><th>Konto</th><th>Status</th><th><span class="visually-hidden">Åtgärder</span></th></tr></thead>
+                    <tbody>@foreach (var todo in VisibleTodos)
+                    {
+                        <tr @key="todo.Id">
+                            <td><span class="admin-email">@todo.Title</span>@if (!string.IsNullOrWhiteSpace(todo.Description)) { <small class="admin-description">@todo.Description</small> }</td>
+                            <td>@todo.OwnerEmail</td>
+                            <td><span class="status-pill @(todo.IsCompleted ? "status-active" : "status-pending")">@(todo.IsCompleted ? "Klar" : "Pågår")</span></td>
+                            <td class="admin-actions">
+                                <button class="admin-button" type="button" @onclick="() => EditTodo(todo)">Ändra</button>
+                                <button class="admin-button" type="button" @onclick="() => ToggleTodoAsync(todo)">@(todo.IsCompleted ? "Återöppna" : "Markera klar")</button>
+                                <button class="admin-button admin-button-danger" type="button" @onclick="() => DeleteTodoAsync(todo)">Ta bort</button>
+                            </td>
+                        </tr>
+                    }</tbody>
+                </table></div>
+            }
+        </section>
+    }
+</section>
+
+@code {
+    private AdminDashboardResponse? dashboard;
+    private AdminTodoForm todoForm = new();
+    private string selectedOwnerId = string.Empty;
+    private Guid? editingTodoId;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private string? successMessage;
+
+    private List<AdminTodoResponse> VisibleTodos => dashboard?.Todos
+        .Where(todo => string.IsNullOrEmpty(selectedOwnerId) || todo.OwnerId == selectedOwnerId).ToList() ?? [];
+
+    protected override async Task OnInitializedAsync() => await LoadDashboardAsync();
+
+    private async Task LoadDashboardAsync()
+    {
+        isLoading = true;
+        try
+        {
+            dashboard = await Http.GetFromJsonAsync<AdminDashboardResponse>("api/admin/dashboard");
+        }
+        catch (HttpRequestException) { errorMessage = "Administrationsvyn kunde inte hämtas. Försök igen."; }
+        finally { isLoading = false; }
+    }
+
+    private Task ToggleUserLockAsync(AdminUserResponse user) => RunActionAsync(
+        () => Http.PutAsJsonAsync($"api/admin/users/{Uri.EscapeDataString(user.Id)}/lock", new SetUserDisabledRequest { IsDisabled = !user.IsLocked }),
+        user.IsLocked ? "Kontot har låsts upp." : "Kontot har spärrats.");
+
+    private async Task DeleteUserAsync(AdminUserResponse user)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Ta bort kontot {user.Email} och alla dess uppgifter?")) return;
+        await RunActionAsync(() => Http.DeleteAsync($"api/admin/users/{Uri.EscapeDataString(user.Id)}"), "Kontot och dess uppgifter har tagits bort.");
+    }
+
+    private void EditTodo(AdminTodoResponse todo)
+    {
+        editingTodoId = todo.Id;
+        todoForm = new AdminTodoForm { Title = todo.Title, Description = todo.Description };
+        errorMessage = successMessage = null;
+    }
+
+    private void CancelTodoEdit() { editingTodoId = null; todoForm = new(); }
+
+    private async Task SaveTodoAsync()
+    {
+        if (editingTodoId is not Guid id) return;
+        await RunActionAsync(() => Http.PutAsJsonAsync($"api/admin/todos/{id}", new UpdateTodoRequest { Title = todoForm.Title, Description = todoForm.Description }), "Uppgiften har uppdaterats.");
+        if (errorMessage is null) CancelTodoEdit();
+    }
+
+    private Task ToggleTodoAsync(AdminTodoResponse todo) => RunActionAsync(
+        () => Http.PatchAsJsonAsync($"api/admin/todos/{todo.Id}/completion", new SetTodoCompletionRequest { IsCompleted = !todo.IsCompleted }),
+        "Uppgiftens status har uppdaterats.");
+
+    private async Task DeleteTodoAsync(AdminTodoResponse todo)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Ta bort uppgiften ”{todo.Title}”?")) return;
+        if (editingTodoId == todo.Id) CancelTodoEdit();
+        await RunActionAsync(() => Http.DeleteAsync($"api/admin/todos/{todo.Id}"), "Uppgiften har tagits bort.");
+    }
+
+    private async Task RunActionAsync(Func<Task<HttpResponseMessage>> send, string success)
+    {
+        errorMessage = successMessage = null;
+        using var response = await send();
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadFromJsonAsync<ApiErrorResponse>();
+            errorMessage = error?.Message ?? (response.StatusCode == System.Net.HttpStatusCode.NotFound
+                ? "Posten finns inte längre. Vyn har uppdaterats."
+                : "Åtgärden kunde inte genomföras. Försök igen.");
+            await LoadDashboardAsync();
+            return;
+        }
+        successMessage = success;
+        await LoadDashboardAsync();
+    }
+
+    private sealed class AdminTodoForm
+    {
+        [Required(ErrorMessage = "Ange en titel.")]
+        public string Title { get; set; } = string.Empty;
+        public string? Description { get; set; }
+    }
+}

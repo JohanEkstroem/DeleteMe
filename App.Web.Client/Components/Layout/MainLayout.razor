@@ -1,0 +1,42 @@
+@inherits LayoutComponentBase
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider Authentication
+@inject AntiforgeryTokenService Antiforgery
+@inject NavigationManager Navigation
+
+<div class="app-shell">
+    <header class="app-header">
+        <a class="brand" href="/">TaskMaster</a>
+        <span>En enkel lista för det du vill få gjort.</span>
+        <nav class="account-nav" aria-label="Kontomeny">
+            <AuthorizeView>
+                <Authorized Context="authState">
+                    @if (authState.User.IsInRole("Admin")) { <a href="/admin">Admin</a> }
+                    <a href="/account">Konto</a>
+                    <button type="button" class="nav-link-button" @onclick="LogoutAsync">Logga ut</button>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="/login">Logga in</a>
+                    <a href="/register">Skapa konto</a>
+                </NotAuthorized>
+            </AuthorizeView>
+        </nav>
+    </header>
+    <main class="app-main">@Body</main>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Ett fel inträffade. <a href="." class="reload">Ladda om</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    private async Task LogoutAsync()
+    {
+        using var response = await Http.PostAsync("api/authentication/logout", null);
+        if (!response.IsSuccessStatusCode) return;
+        await Antiforgery.RefreshAsync();
+        await Authentication.RefreshAsync();
+        Navigation.NavigateTo("/login");
+    }
+}

@@ -14,7 +14,16 @@ public sealed class TodoService(ITodoRepository repository)
             .ToArray();
     }
 
-    public async Task<Guid> CreateAsync(
+    public async Task<TodoItem> GetByIdAsync(
+        string ownerId,
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var todo = await GetTodoAsync(id, ownerId, cancellationToken);
+        return ToTodoItem(todo);
+    }
+
+    public async Task<TodoItem> CreateAsync(
         string ownerId,
         string title,
         string? description,
@@ -22,7 +31,7 @@ public sealed class TodoService(ITodoRepository repository)
     {
         var todo = Todo.Create(ownerId, title, description);
         await repository.AddAsync(todo, cancellationToken);
-        return todo.Id;
+        return ToTodoItem(todo);
     }
 
     public async Task UpdateAsync(

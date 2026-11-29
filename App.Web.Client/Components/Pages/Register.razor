@@ -1,0 +1,70 @@
+@page "/register"
+@layout Layout.AuthLayout
+@attribute [AllowAnonymous]
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider Authentication
+@inject AntiforgeryTokenService Antiforgery
+@inject NavigationManager Navigation
+
+<PageTitle>Skapa konto · TaskMaster</PageTitle>
+<p class="auth-eyebrow"><span>02</span> NY ANVÄNDARE</p>
+<h1>Skapa din arbetsyta.</h1>
+<p class="auth-intro">Ett konto. En egen lista. Bara du har åtkomst.</p>
+
+<EditForm Model="model" OnValidSubmit="RegisterAsync" class="auth-form">
+    <DataAnnotationsValidator />
+    <ValidationSummary class="auth-validation" />
+    @if (errorMessage is not null) { <div class="auth-validation" role="alert">@errorMessage</div> }
+    <div class="auth-field">
+        <label for="register-email">E-postadress</label>
+        <InputText id="register-email" @bind-Value="model.Email" type="email" class="auth-input" autocomplete="email" placeholder="du@exempel.se" autofocus />
+        <ValidationMessage For="() => model.Email" class="auth-field-error" />
+    </div>
+    <div class="auth-field">
+        <label for="register-password">Lösenord</label>
+        <InputText id="register-password" @bind-Value="model.Password" type="password" class="auth-input" autocomplete="new-password" placeholder="Minst 12 tecken" />
+        <ValidationMessage For="() => model.Password" class="auth-field-error" />
+    </div>
+    <div class="auth-field">
+        <label for="register-confirm">Bekräfta lösenord</label>
+        <InputText id="register-confirm" @bind-Value="model.ConfirmPassword" type="password" class="auth-input" autocomplete="new-password" placeholder="Skriv lösenordet igen" />
+        <ValidationMessage For="() => model.ConfirmPassword" class="auth-field-error" />
+    </div>
+    <button class="auth-submit" type="submit"><span>Skapa konto</span><span aria-hidden="true">↗</span></button>
+</EditForm>
+<p class="auth-switch">Har du redan ett konto? <a href="@LoginUrl">Logga in</a></p>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private readonly RegisterRequest model = new();
+    private string? errorMessage;
+    private string LoginUrl => string.IsNullOrWhiteSpace(ReturnUrl)
+        ? "/login"
+        : $"/login?returnUrl={Uri.EscapeDataString(ReturnUrl)}";
+
+    private async Task RegisterAsync()
+    {
+        errorMessage = null;
+        using var response = await Http.PostAsJsonAsync("api/authentication/register", model);
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadFromJsonAsync<ApiErrorResponse>();
+            errorMessage = error?.Message ?? "Kontot kunde inte skapas. Kontrollera uppgifterna och försök igen.";
+            return;
+        }
+
+        await Antiforgery.RefreshAsync();
+        await Authentication.RefreshAsync();
+        Navigation.NavigateTo(GetSafeReturnUrl());
+    }
+
+    private string GetSafeReturnUrl() =>
+        !string.IsNullOrWhiteSpace(ReturnUrl)
+        && ReturnUrl.StartsWith('/')
+        && !ReturnUrl.StartsWith("//", StringComparison.Ordinal)
+        && !ReturnUrl.StartsWith("/\\", StringComparison.Ordinal)
+            ? ReturnUrl
+            : "/";
+}

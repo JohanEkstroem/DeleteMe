@@ -1,0 +1,74 @@
+@page "/account"
+@attribute [Authorize]
+@inject HttpClient Http
+
+<PageTitle>Konto · TaskMaster</PageTitle>
+<section class="account-page">
+    <p class="auth-eyebrow"><span>03</span> DITT KONTO</p>
+    <h1>Kontoinställningar.</h1>
+    <p class="auth-intro">Hantera dina uppgifter och byt lösenord.</p>
+
+    @if (isLoading)
+    {
+        <p class="auth-intro" role="status">Läser kontouppgifter…</p>
+    }
+    else if (email is null)
+    {
+        <div class="auth-validation" role="alert">@errorMessage</div>
+    }
+    else
+    {
+        <section class="account-details" aria-labelledby="account-details-title">
+            <h2 id="account-details-title">Kontouppgifter</h2>
+            <div class="auth-field"><label for="account-email">E-postadress</label><input id="account-email" class="auth-input account-input-readonly" value="@email" readonly /></div>
+        </section>
+        <hr class="account-divider" />
+        <h2 class="account-section-title">Byt lösenord</h2>
+        <EditForm Model="model" OnValidSubmit="ChangePasswordAsync" class="auth-form">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="auth-validation" />
+            @if (message is not null) { <div class="@(passwordChanged ? "account-success" : "auth-validation")" role="@(passwordChanged ? "status" : "alert")">@message</div> }
+            <div class="auth-field"><label for="current-password">Nuvarande lösenord</label><InputText id="current-password" @bind-Value="model.CurrentPassword" type="password" class="auth-input" autocomplete="current-password" /><ValidationMessage For="() => model.CurrentPassword" class="auth-field-error" /></div>
+            <div class="auth-field"><label for="new-password">Nytt lösenord</label><InputText id="new-password" @bind-Value="model.NewPassword" type="password" class="auth-input" autocomplete="new-password" /><ValidationMessage For="() => model.NewPassword" class="auth-field-error" /></div>
+            <div class="auth-field"><label for="confirm-password">Bekräfta nytt lösenord</label><InputText id="confirm-password" @bind-Value="model.ConfirmPassword" type="password" class="auth-input" autocomplete="new-password" /><ValidationMessage For="() => model.ConfirmPassword" class="auth-field-error" /></div>
+            <button class="auth-submit" type="submit"><span>Spara nytt lösenord</span><span aria-hidden="true">↗</span></button>
+        </EditForm>
+    }
+</section>
+
+@code {
+    private readonly ChangePasswordRequest model = new();
+    private string? email;
+    private string? errorMessage;
+    private string? message;
+    private bool isLoading = true;
+    private bool passwordChanged;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var account = await Http.GetFromJsonAsync<AccountResponse>("api/account");
+            email = account?.Email;
+        }
+        catch (HttpRequestException) { errorMessage = "Kontouppgifterna kunde inte hämtas. Försök igen."; }
+        finally { isLoading = false; }
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        message = null;
+        passwordChanged = false;
+        using var response = await Http.PutAsJsonAsync("api/account/password", model);
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadFromJsonAsync<ApiErrorResponse>();
+            message = error?.Message ?? "Lösenordet kunde inte uppdateras. Försök igen.";
+            return;
+        }
+
+        passwordChanged = true;
+        message = "Lösenordet har uppdaterats.";
+        model.CurrentPassword = model.NewPassword = model.ConfirmPassword = string.Empty;
+    }
+}

@@ -1,0 +1,66 @@
+@page "/login"
+@layout Layout.AuthLayout
+@attribute [AllowAnonymous]
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider Authentication
+@inject AntiforgeryTokenService Antiforgery
+@inject NavigationManager Navigation
+
+<PageTitle>Logga in · TaskMaster</PageTitle>
+<p class="auth-eyebrow"><span>01</span> SÄKER INLOGGNING</p>
+<h1>Välkommen tillbaka.</h1>
+<p class="auth-intro">Logga in för att öppna din arbetsyta.</p>
+
+<EditForm Model="model" OnValidSubmit="LoginAsync" class="auth-form">
+    <DataAnnotationsValidator />
+    <ValidationSummary class="auth-validation" />
+    @if (errorMessage is not null) { <div class="auth-validation" role="alert">@errorMessage</div> }
+    <div class="auth-field">
+        <label for="login-email">E-postadress</label>
+        <InputText id="login-email" @bind-Value="model.Email" type="email" class="auth-input" autocomplete="username" placeholder="du@exempel.se" autofocus />
+        <ValidationMessage For="() => model.Email" class="auth-field-error" />
+    </div>
+    <div class="auth-field">
+        <label for="login-password">Lösenord</label>
+        <InputText id="login-password" @bind-Value="model.Password" type="password" class="auth-input" autocomplete="current-password" placeholder="Ditt lösenord" />
+        <ValidationMessage For="() => model.Password" class="auth-field-error" />
+    </div>
+    <label class="auth-check"><InputCheckbox @bind-Value="model.RememberMe" /><span>Kom ihåg mig</span></label>
+    <button class="auth-submit" type="submit"><span>Logga in</span><span aria-hidden="true">↗</span></button>
+</EditForm>
+<p class="auth-switch">Inget konto ännu? <a href="@RegisterUrl">Skapa konto</a></p>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private readonly LoginRequest model = new();
+    private string? errorMessage;
+    private string RegisterUrl => string.IsNullOrWhiteSpace(ReturnUrl)
+        ? "/register"
+        : $"/register?returnUrl={Uri.EscapeDataString(ReturnUrl)}";
+
+    private async Task LoginAsync()
+    {
+        errorMessage = null;
+        using var response = await Http.PostAsJsonAsync("api/authentication/login", model);
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadFromJsonAsync<ApiErrorResponse>();
+            errorMessage = error?.Message ?? "Inloggningen misslyckades. Kontrollera uppgifterna och försök igen.";
+            return;
+        }
+
+        await Antiforgery.RefreshAsync();
+        await Authentication.RefreshAsync();
+        Navigation.NavigateTo(GetSafeReturnUrl());
+    }
+
+    private string GetSafeReturnUrl() =>
+        !string.IsNullOrWhiteSpace(ReturnUrl)
+        && ReturnUrl.StartsWith('/')
+        && !ReturnUrl.StartsWith("//", StringComparison.Ordinal)
+        && !ReturnUrl.StartsWith("/\\", StringComparison.Ordinal)
+            ? ReturnUrl
+            : "/";
+}

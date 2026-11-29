@@ -3,7 +3,6 @@ using App.Application.Administration;
 using App.Infrastructure.Identity;
 using App.Infrastructure.Persistence;
 using App.Web.Services;
-using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,10 +12,12 @@ var connectionString = builder.Configuration.GetConnectionString("TodoDatabase")
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
-builder.Services.AddRazorPages();
+    .AddInteractiveWebAssemblyComponents();
+builder.Services.AddControllers();
 builder.Services.AddAuthorization();
-builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
+builder.Services.AddProblemDetails();
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<TodoService>();
 builder.Services.AddScoped<AdminManagementService>();
 builder.Services.AddScoped<IAdminAccess, CurrentAdminAccess>();
@@ -39,8 +40,29 @@ builder.Services
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.LoginPath = "/login";
+    options.Events.OnRedirectToLogin = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        }
+
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        }
+
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
 });
-builder.Services.AddScoped<AuthenticationStateProvider, RevalidatingIdentityAuthenticationStateProvider>();
 
 var app = builder.Build();
 
@@ -61,11 +83,13 @@ await using (var scope = app.Services.CreateAsyncScope())
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    app.UseExceptionHandler();
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
-app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseWhen(
+    context => !context.Request.Path.StartsWithSegments("/api"),
+    branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
 app.UseHttpsRedirection();
 app.Use(async (context, next) =>
 {
@@ -74,6 +98,7 @@ app.Use(async (context, next) =>
         string path when path.Equals("/Identity/Account/Login", StringComparison.OrdinalIgnoreCase) => "/login",
         string path when path.Equals("/Identity/Account/Register", StringComparison.OrdinalIgnoreCase) => "/register",
         string path when path.Equals("/Identity/Account/Manage", StringComparison.OrdinalIgnoreCase) => "/account",
+        string path when path.Equals("/Identity/Account/Logout", StringComparison.OrdinalIgnoreCase) => "/",
         _ => null
     };
 
@@ -85,14 +110,23 @@ app.Use(async (context, next) =>
 
     await next();
 });
+app.UseWhen(
+    context => context.Request.Path.StartsWithSegments("/api"),
+    branch => branch.Use(async (context, next) =>
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        await next();
+    }));
 
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 
-app.MapRazorPages();
+app.MapControllers();
 app.MapStaticAssets();
 app.MapRazorComponents<App.Web.Components.App>()
-    .AddInteractiveServerRenderMode();
+    .AddInteractiveWebAssemblyRenderMode()
+    .AddAdditionalAssemblies(typeof(App.Web.Client.Components.Pages.Home).Assembly)
+    .AllowAnonymous();
 
 app.Run();
