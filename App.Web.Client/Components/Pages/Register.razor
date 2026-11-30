@@ -22,7 +22,7 @@
     </div>
     <div class="auth-field">
         <label for="register-password">Lösenord</label>
-        <InputText id="register-password" @bind-Value="model.Password" type="password" class="auth-input" autocomplete="new-password" placeholder="Minst 12 tecken" />
+        <InputText id="register-password" @bind-Value="model.Password" type="password" class="auth-input" autocomplete="new-password" placeholder="Minst 3 tecken" />
         <ValidationMessage For="() => model.Password" class="auth-field-error" />
     </div>
     <div class="auth-field">
