@@ -6,12 +6,13 @@
 
 <div class="app-shell">
     <header class="app-header">
-        <a class="brand" href="/">TaskMaster</a>
+        <a class="brand" href="/" aria-label="TaskMaster, startsida">TaskMaster</a>
         <span>En enkel lista för det du vill få gjort.</span>
-        <nav class="account-nav" aria-label="Kontomeny">
-            <a href="/docs">Developer docs</a>
+        <nav class="account-nav" aria-label="Huvudmeny">
+            <a href="/" aria-current="@(Navigation.Uri.TrimEnd('/') == Navigation.BaseUri.TrimEnd('/') ? "page" : null)">Dokumentation</a>
             <AuthorizeView>
                 <Authorized Context="authState">
+                    <a href="/todos">Mina uppgifter</a>
                     @if (authState.User.IsInRole("Admin")) { <a href="/admin">Admin</a> }
                     <a href="/account">Konto</a>
                     <button type="button" class="nav-link-button" @onclick="LogoutAsync">Logga ut</button>

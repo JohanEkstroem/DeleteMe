@@ -101,10 +101,30 @@ main {
 .account-nav ::deep a {
     white-space: nowrap;
     text-decoration: none;
+    color: #53617a;
+    font-weight: 600;
 }
 
-.account-nav ::deep a:hover {
+.account-nav ::deep a:hover,
+.account-nav ::deep a[aria-current="page"] {
+    color: #202838;
     text-decoration: underline;
+    text-underline-offset: .25rem;
+}
+
+.account-nav ::deep .nav-link-button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #53617a;
+    font: inherit;
+    font-weight: 600;
+}
+
+.account-nav ::deep .nav-link-button:hover {
+    color: #202838;
+    text-decoration: underline;
+    text-underline-offset: .25rem;
 }
 
 .brand {
@@ -127,6 +147,7 @@ main {
     .account-nav {
         margin-left: 0;
         width: 100%;
+        flex-wrap: wrap;
     }
 }
 
