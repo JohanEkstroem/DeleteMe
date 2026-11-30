@@ -3,9 +3,19 @@
 @layout Layout.MainLayout
 @attribute [AllowAnonymous]
 
-<PageTitle>Developer documentation · TaskMaster</PageTitle>
+<PageTitle>@(isSwedish ? "Utvecklardokumentation · TaskMaster" : "Developer documentation · TaskMaster")</PageTitle>
 
-<article class="developer-docs">
+<div class="docs-language-control">
+    <span>@(isSwedish ? "Språk: Svenska" : "Language: English")</span>
+    <button type="button" class="docs-language-toggle" @onclick="ToggleLanguage" aria-pressed="@isSwedish">
+        @(isSwedish ? "Read in English" : "Visa på svenska")
+    </button>
+</div>
+
+@if (!isSwedish)
+{
+
+<article class="developer-docs" lang="en">
     <header class="docs-header">
         <p class="eyebrow">TASKMASTER / DEVELOPERS</p>
         <h1>Project architecture and request flow</h1>
@@ -184,3 +194,175 @@ The browser client never references App.Web, App.Application, App.Domain, or App
         </ul>
     </section>
 </article>
+}
+else
+{
+<article class="developer-docs" lang="sv">
+    <header class="docs-header">
+        <p class="eyebrow">TASKMASTER / UTVECKLARE</p>
+        <h1>Projektarkitektur och förfrågningsflöde</h1>
+        <p>Här beskrivs hur kodbasen är organiserad och hur WebAssembly-klienten kommunicerar med ASP.NET Core-servern.</p>
+        <p class="docs-callout"><strong>Renderingsmodell:</strong> användargränssnittet körs i WebAssembly i webbläsaren. Servern skickar dokumentskalet och API-svar; sidkomponenterna renderas inte på servern i förväg.</p>
+    </header>
+
+    <nav class="docs-toc" aria-label="Dokumentationens innehåll">
+        <strong>På den här sidan</strong>
+        <a href="#projects">Projekt och ansvar</a>
+        <a href="#rendering-model">WebAssembly och serverrendering</a>
+        <a href="#startup">Uppstart och rendering</a>
+        <a href="#requests">Autentisering och HTTP-anrop</a>
+        <a href="#endpoints">API-slutpunkter</a>
+        <a href="#adding-features">Lägg till en funktion</a>
+        <a href="#running">Körning och felsökning</a>
+    </nav>
+
+    <section id="projects">
+        <h2>Projekt och ansvar</h2>
+        <p>Webbläsarklient, HTTP-värd, delade kontrakt, applikationslager, domänmodell och infrastruktur ligger i separata projekt. Klienten refererar bara till kontraktsprojektet och kan inte nå databasen eller applikationstjänsterna direkt.</p>
+        <div class="docs-project-grid">
+            <section class="docs-project"><h3><code>App.Web.Client</code></h3><p>Blazor WebAssembly-gränssnitt: routes, sidor, layouter, autentiseringstillstånd, skydd mot förfalskade anrop, CSS, Bootstrap och webbläsarresurser.</p><p>Skickar anrop med samma ursprung via <code>HttpClient</code>.</p></section>
+            <section class="docs-project"><h3><code>App.Web</code></h3><p>ASP.NET Core-värd och kompositionsrot: Identity, databas, migreringar, administratörsseeder, API-kontroller och klientresurser.</p><p><code>Components/App.razor</code> är värddokumentet, inte en användarsida.</p></section>
+            <section class="docs-project"><h3><code>App.Contracts</code></h3><p>DTO:er för HTTP-anrop och svar. Innehåller inga EF-entiteter och är frikopplat från applikation, domän och infrastruktur.</p></section>
+            <section class="docs-project"><h3><code>App.Application</code></h3><p>Applikationsfall och repository-gränssnitt. <code>TodoService</code> hanterar vanliga uppgifter och <code>AdminManagementService</code> administratörsfunktioner.</p></section>
+            <section class="docs-project"><h3><code>App.Domain</code></h3><p>Domänmodell och affärsregler. <code>Todo</code> hanterar ändringar oberoende av HTTP, Identity och EF Core.</p></section>
+            <section class="docs-project"><h3><code>App.Infrastructure</code></h3><p>SQLite med EF Core, migreringar, Identity-användarmodell och repository-implementationer.</p></section>
+        </div>
+        <h3>Beroenderiktning</h3>
+        <pre class="docs-diagram"><code>App.Web.Client ───────► App.Contracts ◄─────── App.Web
+                                                │
+                                                ├──► App.Application ───► App.Domain
+                                                │           ▲
+                                                └──► App.Infrastructure ─┘
+
+Servern kopplar ihop applikation och infrastruktur vid uppstart.
+Webbläsarklienten refererar inte till App.Web, App.Application, App.Domain eller App.Infrastructure.</code></pre>
+        <h3>Var koden finns</h3>
+        <ul>
+            <li><code>App.Web.Client/Components/Pages</code> — startsida, admin, konto, inloggning, registrering och dokumentation.</li>
+            <li><code>App.Web.Client/Components/Layout</code> — gemensamma layouter.</li>
+            <li><code>App.Web.Client/Components/Routes.razor</code> — routing och klientens behörighetskontroller.</li>
+            <li><code>App.Web.Client/Services</code> — autentiseringstillstånd och skydd mot förfalskade anrop.</li>
+            <li><code>App.Web/Controllers/Api</code> — HTTP-kontroller för uppgifter, konto, autentisering och admin.</li>
+            <li><code>App.Application</code>, <code>App.Domain</code> och <code>App.Infrastructure/Persistence</code> — användningsfall, regler, databas och migreringar.</li>
+        </ul>
+    </section>
+
+    <section id="rendering-model">
+        <h2>WebAssembly och serverrendering</h2>
+        <p>Vid statisk SSR renderar servern HTML för varje HTTP-anrop. Interaktiv serverrendering håller en SignalR-anslutning öppen. Med WebAssembly körs komponenterna i webbläsaren.</p>
+        <div class="docs-table-wrap"><table class="table docs-table">
+            <thead><tr><th>Modell</th><th>Var komponenterna körs</th><th>Interaktion</th><th>Avvägning</th></tr></thead>
+            <tbody>
+                <tr><td>Statisk SSR</td><td>Servern vid varje anrop.</td><td>HTML skickas till webbläsaren; interaktion kräver formulär, navigering eller JavaScript.</td><td>HTML blir tillgänglig snabbt men är inte i sig en interaktiv Blazor-app.</td></tr>
+                <tr><td>Interaktiv Server</td><td>Servern i en användarspecifik Blazor-krets.</td><td>Händelser skickas över SignalR och servern skickar tillbaka gränssnittsändringar.</td><td>Liten initial nedladdning; kräver anslutning och servern lagrar kretsdata.</td></tr>
+                <tr><td>Interaktiv WebAssembly</td><td>Webbläsaren med .NET WebAssembly.</td><td>Komponenterna hanterar lokala händelser och anropar API:et vid behov.</td><td>Runtime och assemblies laddas ner; UI-händelser kräver sedan ingen serverresa om de inte anropar API:et.</td></tr>
+            </tbody>
+        </table></div>
+        <h3>Så använder projektet WebAssembly</h3>
+        <p>Projektet använder en värdbaserad Blazor Web App med <code>InteractiveWebAssemblyRenderMode(prerender: false)</code> för <code>Routes</code> och <code>HeadOutlet</code>. Värden skickar dokumentskalet och klientresurserna, sedan startar <code>App.Web.Client</code> i webbläsaren.</p>
+        <p>Sidkomponenterna renderas inte på servern och ingen interaktiv serverkrets eller SignalR-anslutning används för sidinteraktion. Servern kör fortfarande API-kontroller, Identity, applikationstjänster och databasåtkomst.</p>
+        <p>Eftersom förhandsrendering är avstängd är monteringspunkten tom tills WebAssembly har startat. Vid en tom sida: kontrollera webbläsarens konsol och nätverksanrop.</p>
+        <p><code>AuthorizeRouteView</code> styr navigeringen i klienten. Det är inte en säkerhetsgräns; API-kontrollerna kontrollerar själva autentisering, roller, ägarskap och skydd mot förfalskade anrop.</p>
+    </section>
+
+    <section id="startup">
+        <h2>Uppstart och rendering</h2>
+        <ol>
+            <li>Webbläsaren hämtar ASP.NET Core-värden, som skickar <code>Components/App.razor</code>, dokumentskalet, stilmallar och Blazor-startskriptet.</li>
+            <li>Värden kopplar in <code>Routes</code> och <code>HeadOutlet</code> med <code>InteractiveWebAssemblyRenderMode(prerender: false)</code>.</li>
+            <li>Webbläsaren hämtar och startar .NET WebAssembly och <code>App.Web.Client</code>.</li>
+            <li>Klientens <code>Program.cs</code> registrerar behörighetsstöd, autentiseringstillstånd och <code>HttpClient</code>. En skyddstoken hämtas och läggs till vid skrivande anrop.</li>
+            <li>Routern väljer en sida. <code>AuthorizeRouteView</code> använder <code>GET /api/authentication</code> för att avgöra om sidan kan visas.</li>
+        </ol>
+        <p>Sidtitlar uppdateras av <code>HeadOutlet</code>. CSS, Bootstrap och andra webbläsarfiler finns i <code>App.Web.Client/wwwroot</code>.</p>
+        <p>Värdens Razor-komponentendpoint tillåter anonym åtkomst så att klienten kan starta. Detta ändrar inte API:ets behörighetskrav.</p>
+    </section>
+
+    <section id="requests">
+        <h2>Autentisering och HTTP-anrop</h2>
+        <h3>Cookieautentisering</h3>
+        <p>ASP.NET Core Identity utfärdar en inloggningscookie. WebAssembly-klienten skickar den automatiskt vid anrop till samma ursprung. Klienten lagrar inte lösenord eller användar-ID som behörighetsuppgift.</p>
+        <p><code>GET /api/authentication</code> returnerar användar-ID, e-post och roller. <code>ApiAuthenticationStateProvider</code> omvandlar svaret till en Blazor-användare. Inloggning och registrering uppdaterar tillståndet efter att servern satt cookien.</p>
+        <h3>Skydd mot förfalskade anrop</h3>
+        <p>Skrivande anrop med cookie kräver en token. Klienten hämtar den från <code>GET /api/security/antiforgery-token</code> och skickar den i headern <code>X-CSRF-TOKEN</code> vid POST, PUT, PATCH och DELETE.</p>
+        <h3>Var behörighet kontrolleras</h3>
+        <ul>
+            <li><code>[Authorize]</code> på klientens sidor styr navigering och gränssnitt, men utgör inte säkerhetsskydd.</li>
+            <li>Skyddade API-kontroller kontrollerar behörigheten på servern.</li>
+            <li>Uppgiftskontrollern hämtar ägar-ID från den inloggade serveridentiteten, inte från anropet.</li>
+            <li>Applikationstjänsten begränsar uppgifter till ägaren; administratörsfunktioner kräver adminbehörighet.</li>
+            <li>API:ets autentiseringsfel svarar med HTTP 401 eller 403 i stället för en HTML-inloggningssida.</li>
+        </ul>
+    </section>
+
+    <section id="endpoints">
+        <h2>HTTP API-slutpunkter</h2>
+        <p>Alla routes använder samma ursprung. DTO:erna finns i <code>App.Contracts</code>; kontrollerna finns i <code>App.Web/Controllers/Api</code>.</p>
+        <div class="docs-table-wrap"><table class="table docs-table">
+            <thead><tr><th>Metod</th><th>Route</th><th>Åtkomst</th><th>Syfte</th></tr></thead>
+            <tbody>
+                <tr><td>GET</td><td><code>/api/security/antiforgery-token</code></td><td>Anonym</td><td>Hämta token för skyddade skrivningar.</td></tr>
+                <tr><td>GET</td><td><code>/api/authentication</code></td><td>Anonym</td><td>Hämta aktuellt autentiseringstillstånd och roller.</td></tr>
+                <tr><td>POST</td><td><code>/api/authentication/login</code></td><td>Anonym + token</td><td>Logga in och utfärda Identity-cookie.</td></tr>
+                <tr><td>POST</td><td><code>/api/authentication/register</code></td><td>Anonym + token</td><td>Skapa konto och logga in.</td></tr>
+                <tr><td>POST</td><td><code>/api/authentication/logout</code></td><td>Inloggad + token</td><td>Logga ut och rensa cookien.</td></tr>
+                <tr><td>GET</td><td><code>/api/todos</code></td><td>Inloggad</td><td>Lista användarens uppgifter.</td></tr>
+                <tr><td>GET</td><td><code>/api/todos/{id}</code></td><td>Inloggad</td><td>Hämta en uppgift som användaren äger.</td></tr>
+                <tr><td>POST</td><td><code>/api/todos</code></td><td>Inloggad + token</td><td>Skapa en uppgift.</td></tr>
+                <tr><td>PUT</td><td><code>/api/todos/{id}</code></td><td>Inloggad + token</td><td>Ändra en uppgift som användaren äger.</td></tr>
+                <tr><td>PATCH</td><td><code>/api/todos/{id}/completion</code></td><td>Inloggad + token</td><td>Ändra uppgiftens färdigstatus.</td></tr>
+                <tr><td>DELETE</td><td><code>/api/todos/{id}</code></td><td>Inloggad + token</td><td>Ta bort en uppgift.</td></tr>
+                <tr><td>GET</td><td><code>/api/account</code></td><td>Inloggad</td><td>Hämta kontots e-postadress.</td></tr>
+                <tr><td>PUT</td><td><code>/api/account/password</code></td><td>Inloggad + token</td><td>Byt lösenord.</td></tr>
+                <tr><td>GET</td><td><code>/api/admin/dashboard</code></td><td>Admin</td><td>Hämta sammanfattning av konton och uppgifter.</td></tr>
+                <tr><td>PUT / DELETE</td><td><code>/api/admin/users/{id}</code></td><td>Admin + token</td><td>Lås, lås upp eller ta bort konto.</td></tr>
+                <tr><td>PUT / PATCH / DELETE</td><td><code>/api/admin/todos/{id}</code></td><td>Admin + token</td><td>Ändra, färdigmarkera eller ta bort valfri uppgift.</td></tr>
+            </tbody>
+        </table></div>
+        <h3>Typiskt flöde för en uppgift</h3>
+        <pre class="docs-diagram"><code>Home.razor
+  └─ HttpClient: POST /api/todos + X-CSRF-TOKEN + Identity-cookie
+       └─ TodosController: kontrollera behörighet och hämta ägar-ID
+            └─ TodoService: kör applikationsfallet
+                 └─ ITodoRepository: gränssnitt för lagring
+                      └─ EfTodoRepository: spara i SQLite via TodoDbContext</code></pre>
+        <p>Kontrollern översätter HTTP-anrop och resultat. Domänreglerna finns i domänmodellen och applikationslogiken i applikationstjänsterna.</p>
+    </section>
+
+    <section id="adding-features">
+        <h2>Lägg till en funktion</h2>
+        <ol>
+            <li>Lägg regler och tillståndsändringar i domänmodellen, inte i en Razor-komponent eller controller.</li>
+            <li>Lägg till ett applikationsfall och repository-gränssnitt i <code>App.Application</code>.</li>
+            <li>Implementera databasåtkomst i <code>App.Infrastructure</code>.</li>
+            <li>Definiera HTTP-DTO:er i <code>App.Contracts</code>, frikopplade från EF-entiteter och domänobjekt.</li>
+            <li>Lägg till en API-åtgärd i <code>App.Web</code> med lämplig behörighetskontroll och validering.</li>
+            <li>Anropa slutpunkten från klienten i <code>App.Web.Client</code>. Injicera inte servertjänster i klienten.</li>
+            <li>Skicka <code>X-CSRF-TOKEN</code> vid skrivande anrop som använder autentiseringscookie.</li>
+        </ol>
+        <p>Låt <code>App.Web.Client</code> bara bero på kontrakten. Servervärden får koppla samman applikation och infrastruktur.</p>
+    </section>
+
+    <section id="running">
+        <h2>Körning och felsökning</h2>
+        <h3>Kör lokalt</h3>
+        <pre class="docs-diagram"><code>dotnet run --project App.Web/App.Web.csproj</code></pre>
+        <p>HTTP-profilen använder <code>http://localhost:5041</code> och HTTPS-profilen <code>https://localhost:7046</code>. Kör värdprojektet för att servera både klienten och API:et. Databasmigreringar körs vid uppstart och en administratör kan skapas om <code>Admin:Email</code> och <code>Admin:Password</code> är konfigurerade.</p>
+        <h3>Vanliga problem</h3>
+        <ul>
+            <li><strong>Tom sida:</strong> kontrollera webbläsarkonsolen efter WebAssembly- eller beroendeinjektionsfel.</li>
+            <li><strong>Oväntad omdirigering till inloggning:</strong> värdens dokumentskal måste vara tillgängligt anonymt så att klientroutern kan starta. Skydda API-kontrollerna.</li>
+            <li><strong>API:et returnerar HTML i stället för JSON:</strong> API-autentisering ska svara 401/403, inte omdirigera till inloggningssidan.</li>
+            <li><strong>Skrivande anrop ger 400:</strong> hämta en ny token och kontrollera att både <code>X-CSRF-TOKEN</code> och cookien skickas.</li>
+            <li><strong>Uppgiftsanrop ger 401:</strong> kontrollera att inloggningscookien accepterats och att värd och klient använder samma ursprung.</li>
+            <li><strong>Admin-API ger 403:</strong> användaren måste ha rollen <code>Admin</code>. Konfigurera seederuppgifterna i user secrets eller miljövariabler.</li>
+        </ul>
+    </section>
+</article>
+}
+
+@code {
+    private bool isSwedish;
+
+    private void ToggleLanguage() => isSwedish = !isSwedish;
+}
