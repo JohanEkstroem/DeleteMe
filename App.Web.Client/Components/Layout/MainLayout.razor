@@ -4,6 +4,11 @@
 @inject AntiforgeryTokenService Antiforgery
 @inject NavigationManager Navigation
 
+<FluentDesignSystemProvider AccentBaseColor="#465f9b" BaseLayerLuminance="1">
+<FluentDialogProvider />
+<FluentToastProvider />
+<FluentTooltipProvider />
+<FluentMessageBarProvider />
 <div class="app-shell">
     <header class="app-header">
         <a class="brand" href="/" aria-label="TaskMaster, startsida">TaskMaster</a>
@@ -26,6 +31,7 @@
     </header>
     <main class="app-main">@Body</main>
 </div>
+</FluentDesignSystemProvider>
 
 <div id="blazor-error-ui" data-nosnippet>
     Ett fel inträffade. <a href="." class="reload">Ladda om</a>

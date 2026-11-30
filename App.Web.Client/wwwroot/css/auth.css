@@ -312,6 +312,63 @@
     font-size: 0.85rem;
 }
 
+/* Keep account and sign-in screens on the same Fluent light theme as the app. */
+.auth-page {
+    color: #202838;
+    background: #f5f6f8;
+}
+
+.auth-background {
+    background: radial-gradient(ellipse at 50% 0%, rgb(70 95 155 / 8%), transparent 48%), #f5f6f8;
+}
+
+.auth-brand,
+.auth-card h1,
+.account-page h1 {
+    color: #202838;
+}
+
+.auth-brand-mark {
+    border-color: #d5dce9;
+    background: #edf1f8;
+    color: #465f9b;
+}
+
+.auth-eyebrow span,
+.auth-switch a {
+    color: #465f9b;
+}
+
+.auth-submit {
+    border-color: #465f9b;
+    background: #465f9b;
+}
+
+.auth-submit:hover {
+    background: #394f84;
+}
+
+.auth-submit span:last-child {
+    color: #dce5f6;
+}
+
+.auth-input:focus {
+    border-color: #7188b9;
+    box-shadow: 0 0 0 3px rgb(70 95 155 / 14%);
+}
+
+.auth-submit:focus-visible,
+.auth-brand:focus-visible,
+.auth-switch a:focus-visible {
+    outline-color: rgb(70 95 155 / 35%);
+}
+
+.auth-card,
+.account-page {
+    border-color: #e1e6ec;
+    box-shadow: 0 16px 45px rgb(32 40 56 / 6%);
+}
+
 @media (max-width: 420px) {
     .auth-shell {
         padding-top: 1.5rem;

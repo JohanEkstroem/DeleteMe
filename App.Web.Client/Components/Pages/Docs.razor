@@ -7,9 +7,9 @@
 
 <div class="docs-language-control">
     <span>@(isSwedish ? "Språk: Svenska" : "Language: English")</span>
-    <button type="button" class="docs-language-toggle" @onclick="ToggleLanguage" aria-pressed="@isSwedish">
+    <FluentButton Appearance="@Appearance.Accent" OnClick="ToggleLanguage" aria-pressed="@isSwedish">
         @(isSwedish ? "Read in English" : "Visa på svenska")
-    </button>
+    </FluentButton>
 </div>
 
 @if (!isSwedish)

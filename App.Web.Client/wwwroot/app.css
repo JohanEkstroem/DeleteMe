@@ -1,19 +1,44 @@
 html, body {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    min-height: 100%;
+    font-family: 'Segoe UI', Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #202838;
+    background: #f5f6f8;
 }
 
 a, .btn-link {
-    color: #006bb7;
+    color: #465f9b;
 }
 
 .btn-primary {
     color: #fff;
-    background-color: #1b6ec2;
-    border-color: #1861ac;
+    background-color: #465f9b;
+    border-color: #465f9b;
+}
+
+.btn-primary:hover {
+    background-color: #394f84;
+    border-color: #394f84;
 }
 
 .btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #7188b9;
+}
+
+:root {
+    --tm-accent: #465f9b;
+    --tm-accent-hover: #394f84;
+    --tm-text: #202838;
+    --tm-muted: #697386;
+    --tm-surface: #fff;
+    --tm-page: #f5f6f8;
+    --tm-border: #e1e6ec;
+    --accent-fill-rest: var(--tm-accent);
+    --accent-fill-hover: var(--tm-accent-hover);
+}
+
+body {
+    color: var(--tm-text);
+    background: var(--tm-page);
 }
 
 .content {

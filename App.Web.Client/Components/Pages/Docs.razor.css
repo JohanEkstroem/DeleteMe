@@ -15,27 +15,6 @@
     font-size: .875rem;
 }
 
-.docs-language-toggle {
-    padding: .45rem .8rem;
-    border: 1px solid #d5dce5;
-    border-radius: 999px;
-    background: #fff;
-    color: #354d7a;
-    font: inherit;
-    font-weight: 650;
-    cursor: pointer;
-}
-
-.docs-language-toggle:hover {
-    border-color: #9daecb;
-    background: #f7f9fc;
-}
-
-.docs-language-toggle:focus-visible {
-    outline: 3px solid rgb(94 117 168 / 30%);
-    outline-offset: 2px;
-}
-
 .developer-docs section {
     margin: 3rem 0;
     scroll-margin-top: 1.5rem;
