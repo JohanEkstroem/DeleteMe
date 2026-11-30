@@ -9,6 +9,7 @@
         <a class="brand" href="/">TaskMaster</a>
         <span>En enkel lista för det du vill få gjort.</span>
         <nav class="account-nav" aria-label="Kontomeny">
+            <a href="/docs">Developer docs</a>
             <AuthorizeView>
                 <Authorized Context="authState">
                     @if (authState.User.IsInRole("Admin")) { <a href="/admin">Admin</a> }

@@ -1,0 +1,185 @@
+@page "/docs"
+@layout Layout.MainLayout
+@attribute [AllowAnonymous]
+
+<PageTitle>Developer documentation · TaskMaster</PageTitle>
+
+<article class="developer-docs">
+    <header class="docs-header">
+        <p class="eyebrow">TASKMASTER / DEVELOPERS</p>
+        <h1>Project architecture and request flow</h1>
+        <p>This page documents how this repository is currently organized and how its WebAssembly frontend talks to the ASP.NET Core server.</p>
+        <p class="docs-callout"><strong>Rendering model:</strong> user-facing pages run in WebAssembly in the browser. The server returns the document shell and API responses; it does not prerender the page components.</p>
+    </header>
+
+    <nav class="docs-toc" aria-label="Documentation contents">
+        <strong>On this page</strong>
+        <a href="#projects">Projects and responsibilities</a>
+        <a href="#rendering-model">WebAssembly vs. server rendering</a>
+        <a href="#startup">Startup and rendering</a>
+        <a href="#requests">Authentication and HTTP requests</a>
+        <a href="#endpoints">API endpoints</a>
+        <a href="#adding-features">Adding a feature</a>
+        <a href="#running">Running and troubleshooting</a>
+    </nav>
+
+    <section id="projects">
+        <h2>Projects and responsibilities</h2>
+        <p>The browser client, HTTP host, shared contracts, application use cases, domain model, and infrastructure are separate projects. The browser client only references the contracts project; it cannot reach the database or application services directly.</p>
+
+        <div class="docs-project-grid">
+            <section class="docs-project"><h3><code>App.Web.Client</code></h3><p>Blazor WebAssembly frontend: routes, pages, layouts, client-side authentication state, antiforgery token setup, CSS, Bootstrap, and other browser assets.</p><p>It makes same-origin HTTP requests using <code>HttpClient</code>.</p></section>
+            <section class="docs-project"><h3><code>App.Web</code></h3><p>ASP.NET Core host and composition root: serves the document shell and WebAssembly assets, configures Identity and persistence, runs database migrations and the admin seeder, and maps API controllers.</p><p><code>Components/App.razor</code> is the host document/bootstrap shell, not a user-facing page.</p></section>
+            <section class="docs-project"><h3><code>App.Contracts</code></h3><p>HTTP request and response DTOs shared by the client and server. Contracts do not contain EF entities or depend on the application, domain, or infrastructure projects.</p></section>
+            <section class="docs-project"><h3><code>App.Application</code></h3><p>Use cases and application-facing repository interfaces. <code>TodoService</code> owns normal todo operations; <code>AdminManagementService</code> coordinates administrator operations.</p></section>
+            <section class="docs-project"><h3><code>App.Domain</code></h3><p>Domain model and business rules. <code>Todo</code> validates and applies todo changes independently from HTTP, Identity, and EF Core.</p></section>
+            <section class="docs-project"><h3><code>App.Infrastructure</code></h3><p>EF Core SQLite persistence, migrations, Identity user model, and repository implementations that satisfy application interfaces.</p></section>
+        </div>
+
+        <h3>Dependency direction</h3>
+        <pre class="docs-diagram"><code>App.Web.Client ───────► App.Contracts ◄─────── App.Web
+                                                │
+                                                ├──► App.Application ───► App.Domain
+                                                │           ▲
+                                                └──► App.Infrastructure ─┘
+
+The server composes the application and infrastructure at startup.
+The browser client never references App.Web, App.Application, App.Domain, or App.Infrastructure.</code></pre>
+
+        <h3>Useful source locations</h3>
+        <ul>
+            <li><code>App.Web.Client/Components/Pages</code> — Home, admin, account, login, registration, and docs pages.</li>
+            <li><code>App.Web.Client/Components/Layout</code> — shared app and authentication layouts.</li>
+            <li><code>App.Web.Client/Components/Routes.razor</code> — browser-side routing and authorization-aware route view.</li>
+            <li><code>App.Web.Client/Services</code> — API-backed authentication state and antiforgery token handling.</li>
+            <li><code>App.Web/Controllers/Api</code> — HTTP controllers for todos, authentication, account, admin, and antiforgery.</li>
+            <li><code>App.Contracts</code> — wire DTOs used on both sides of HTTP.</li>
+            <li><code>App.Application</code> — use cases, repository interfaces, and application result models.</li>
+            <li><code>App.Domain/Todos/Todo.cs</code> — todo rules and state changes.</li>
+            <li><code>App.Infrastructure/Persistence</code> — DbContext, SQLite repositories, and migrations.</li>
+        </ul>
+    </section>
+
+    <section id="rendering-model">
+        <h2>WebAssembly vs. server rendering</h2>
+        <p>“Server-side rendering” can refer to static SSR or to an interactive server-rendered Blazor app. Both execute component rendering on the server, but only Interactive Server keeps a live server circuit for UI events. WebAssembly executes the components in the browser.</p>
+
+        <div class="docs-table-wrap"><table class="table docs-table">
+            <thead><tr><th>Model</th><th>Where components execute</th><th>How interaction works</th><th>Typical trade-off</th></tr></thead>
+            <tbody>
+                <tr><td>Static SSR</td><td>Server, for each HTTP request.</td><td>The server returns HTML. Interactivity requires ordinary form posts, navigation, or JavaScript; there is no live Blazor circuit.</td><td>HTML can be available quickly and search engines can read it, but the page is not a live Blazor app by itself.</td></tr>
+                <tr><td>Interactive Server</td><td>Server, in a per-user Blazor circuit.</td><td>Browser events travel over a persistent SignalR connection; the server runs handlers and sends UI updates back.</td><td>Small initial download, but live interactions depend on the connection and the server holds circuit state.</td></tr>
+                <tr><td>Interactive WebAssembly</td><td>Browser, using the .NET WebAssembly runtime.</td><td>Components handle local UI events in the browser and call server APIs when they need data or operations.</td><td>Requires downloading the runtime and app assemblies; after startup, UI events do not need a server round trip unless they call an API.</td></tr>
+            </tbody>
+        </table></div>
+
+        <h3>How this project uses WebAssembly</h3>
+        <p>This project uses a hosted Blazor Web App with <code>InteractiveWebAssemblyRenderMode(prerender: false)</code> for both <code>Routes</code> and <code>HeadOutlet</code>. The host in <code>App.Web</code> sends the document shell and static assets, then the browser starts the UI from <code>App.Web.Client</code>. The page components are not rendered into the initial server HTML.</p>
+        <p>There is no Interactive Server mode or SignalR circuit for page interaction. The server still runs ASP.NET Core controllers, Identity, application services, and database access. Browser components call those server capabilities through the HTTP API.</p>
+        <p>Because prerendering is disabled, the initial document contains an empty WebAssembly mount point until the runtime and client app load. This avoids rendering the same page once on the server and again in the browser, but it means meaningful page content appears after client startup. If startup fails, the mount point can look like a blank page; check the browser console and network requests.</p>
+        <p>The <code>AuthorizeRouteView</code> in this app provides client-side navigation behavior. It is not server-side access control. The controllers independently enforce authentication, roles, ownership, and antiforgery requirements before reading or changing data.</p>
+    </section>
+
+    <section id="startup">
+        <h2>Startup and rendering</h2>
+        <ol>
+            <li>The browser requests the ASP.NET Core host. The host returns <code>Components/App.razor</code>, a document shell with styles, import map, and the Blazor web bootstrap script.</li>
+            <li>The host maps the client <code>Routes</code> and <code>HeadOutlet</code> with <code>InteractiveWebAssemblyRenderMode(prerender: false)</code>. The page components are not rendered into the initial HTML on the server.</li>
+            <li>The browser downloads and starts the .NET WebAssembly runtime and <code>App.Web.Client</code>.</li>
+            <li>Client <code>Program.cs</code> registers authorization, the API-backed <code>AuthenticationStateProvider</code>, and <code>HttpClient</code>. Before the UI starts, it obtains an antiforgery request token from the host and adds it to write requests.</li>
+            <li>The client router selects a page. <code>AuthorizeRouteView</code> uses authentication state from <code>GET /api/authentication</code> to decide whether to show a page, an access denied message, or the login route.</li>
+        </ol>
+        <p>Page titles are updated in the browser through the interactive <code>HeadOutlet</code>. Static files such as CSS and Bootstrap are owned by <code>App.Web.Client/wwwroot</code> and served by the host.</p>
+        <p>The <code>AllowAnonymous</code> convention on the mapped Razor component host endpoint lets the shell load for any route. It is not an API authorization bypass: API controllers apply their own authorization policies, and the client router only provides navigation and user experience.</p>
+    </section>
+
+    <section id="requests">
+        <h2>Authentication and HTTP requests</h2>
+        <h3>Cookie authentication</h3>
+        <p>ASP.NET Core Identity issues the application authentication cookie after a successful login or registration. Requests from the hosted WebAssembly client are same-origin, so the browser sends the cookie to the API. The client does not store a password, bearer token, or user ID as an authorization credential.</p>
+        <p><code>GET /api/authentication</code> returns the current user ID, email, and roles. <code>ApiAuthenticationStateProvider</code> converts that response into a Blazor <code>ClaimsPrincipal</code>. Login and registration refresh the provider after the server sets the cookie; logout calls the server, refreshes the antiforgery token, and then refreshes authentication state.</p>
+
+        <h3>Antiforgery protection</h3>
+        <p>Cookie-authenticated write requests require an antiforgery token. The client first calls <code>GET /api/security/antiforgery-token</code>. The server issues the corresponding antiforgery cookie and returns a request token. The client sends that token in the <code>X-CSRF-TOKEN</code> header on POST, PUT, PATCH, and DELETE calls.</p>
+        <p>The token is refreshed after login, registration, and logout because the authenticated identity has changed. API responses use <code>Cache-Control: no-store</code>.</p>
+
+        <h3>Where authorization happens</h3>
+        <ul>
+            <li><code>[Authorize]</code> and <code>[Authorize(Roles = "Admin")]</code> on client pages control navigation and hide UI from users who should not see it.</li>
+            <li>Those client checks are not a security boundary. Every protected API controller also applies server-side authorization.</li>
+            <li>The todo controller reads the owner ID from the authenticated server principal. A request cannot choose another user's owner ID.</li>
+            <li>The application service scopes normal todo reads and writes to that owner. Admin use cases additionally require admin access.</li>
+            <li>API authentication failures return HTTP 401 or 403 instead of redirecting fetch requests to an HTML login page.</li>
+        </ul>
+    </section>
+
+    <section id="endpoints">
+        <h2>HTTP API endpoints</h2>
+        <p>All routes are same-origin. Request and response bodies use the DTOs in <code>App.Contracts</code>. The controllers are in <code>App.Web/Controllers/Api</code>.</p>
+
+        <div class="docs-table-wrap"><table class="table docs-table">
+            <thead><tr><th>Method</th><th>Route</th><th>Access</th><th>Purpose</th></tr></thead>
+            <tbody>
+                <tr><td>GET</td><td><code>/api/security/antiforgery-token</code></td><td>Anonymous</td><td>Issue the request token used for protected writes.</td></tr>
+                <tr><td>GET</td><td><code>/api/authentication</code></td><td>Anonymous</td><td>Return current authentication state and roles.</td></tr>
+                <tr><td>POST</td><td><code>/api/authentication/login</code></td><td>Anonymous + antiforgery</td><td>Sign in and issue the Identity cookie.</td></tr>
+                <tr><td>POST</td><td><code>/api/authentication/register</code></td><td>Anonymous + antiforgery</td><td>Create an account and sign it in.</td></tr>
+                <tr><td>POST</td><td><code>/api/authentication/logout</code></td><td>Authenticated + antiforgery</td><td>Sign out and clear the authentication cookie.</td></tr>
+                <tr><td>GET</td><td><code>/api/todos</code></td><td>Authenticated</td><td>List the current user's todos.</td></tr>
+                <tr><td>GET</td><td><code>/api/todos/{id}</code></td><td>Authenticated</td><td>Get one todo owned by the current user.</td></tr>
+                <tr><td>POST</td><td><code>/api/todos</code></td><td>Authenticated + antiforgery</td><td>Create a todo for the current user.</td></tr>
+                <tr><td>PUT</td><td><code>/api/todos/{id}</code></td><td>Authenticated + antiforgery</td><td>Update an owned todo's title and description.</td></tr>
+                <tr><td>PATCH</td><td><code>/api/todos/{id}/completion</code></td><td>Authenticated + antiforgery</td><td>Set an owned todo's completion state.</td></tr>
+                <tr><td>DELETE</td><td><code>/api/todos/{id}</code></td><td>Authenticated + antiforgery</td><td>Delete an owned todo.</td></tr>
+                <tr><td>GET</td><td><code>/api/account</code></td><td>Authenticated</td><td>Return the current account's email address.</td></tr>
+                <tr><td>PUT</td><td><code>/api/account/password</code></td><td>Authenticated + antiforgery</td><td>Change the current user's password.</td></tr>
+                <tr><td>GET</td><td><code>/api/admin/dashboard</code></td><td>Admin</td><td>Return account and todo summary data.</td></tr>
+                <tr><td>PUT</td><td><code>/api/admin/users/{id}/lock</code></td><td>Admin + antiforgery</td><td>Lock or unlock a user account.</td></tr>
+                <tr><td>DELETE</td><td><code>/api/admin/users/{id}</code></td><td>Admin + antiforgery</td><td>Delete a user account and associated data.</td></tr>
+                <tr><td>PUT</td><td><code>/api/admin/todos/{id}</code></td><td>Admin + antiforgery</td><td>Edit any todo.</td></tr>
+                <tr><td>PATCH</td><td><code>/api/admin/todos/{id}/completion</code></td><td>Admin + antiforgery</td><td>Set any todo's completion state.</td></tr>
+                <tr><td>DELETE</td><td><code>/api/admin/todos/{id}</code></td><td>Admin + antiforgery</td><td>Delete any todo.</td></tr>
+            </tbody>
+        </table></div>
+
+        <h3>Typical todo request flow</h3>
+        <pre class="docs-diagram"><code>Home.razor
+  └─ HttpClient: POST /api/todos + X-CSRF-TOKEN + Identity cookie
+       └─ TodosController: authorize, read owner ID from server principal
+            └─ TodoService: run application use case
+                 └─ ITodoRepository: application-owned persistence contract
+                      └─ EfTodoRepository: save through TodoDbContext to SQLite</code></pre>
+        <p>Controllers translate HTTP requests and results. Domain rules remain in the domain model and application operations remain in application services.</p>
+    </section>
+
+    <section id="adding-features">
+        <h2>Adding a feature</h2>
+        <ol>
+            <li>Put invariant rules and state transitions in the relevant domain model, not in a Razor component or controller.</li>
+            <li>Add or extend an application use case and repository interface in <code>App.Application</code>.</li>
+            <li>Implement persistence or external-system access in <code>App.Infrastructure</code>.</li>
+            <li>Define wire request and response DTOs in <code>App.Contracts</code>. Keep those contracts independent from EF entities and domain objects.</li>
+            <li>Add an API controller action in <code>App.Web/Controllers/Api</code>. Apply the appropriate authorization policy, validate the request, call the application service, and map failures to HTTP responses.</li>
+            <li>Call the endpoint from a browser-side component or client service in <code>App.Web.Client</code>. Do not inject server services or reference infrastructure from the client.</li>
+            <li>For state-changing cookie-authenticated requests, send the current antiforgery token in <code>X-CSRF-TOKEN</code>.</li>
+        </ol>
+        <p>Keep `App.Web.Client` dependent on contracts only. The host may reference the application and infrastructure projects because it is the server composition root.</p>
+    </section>
+
+    <section id="running">
+        <h2>Running and troubleshooting</h2>
+        <h3>Run locally</h3>
+        <pre class="docs-diagram"><code>dotnet run --project App.Web/App.Web.csproj</code></pre>
+        <p>The HTTP launch profile uses <code>http://localhost:5041</code>; the HTTPS profile uses <code>https://localhost:7046</code>. Run the host project: it serves both the client assets and the API. The server applies EF Core migrations at startup and can seed an admin when <code>Admin:Email</code> and <code>Admin:Password</code> are configured.</p>
+
+        <h3>Common symptoms</h3>
+        <ul>
+            <li><strong>Blank page:</strong> check the browser console for WebAssembly startup or dependency-injection errors. A component that injects a concrete service requires that concrete type to be registered, even if it is also registered through an interface.</li>
+            <li><strong>Redirect loop or unexpected login redirect:</strong> the host shell must be loadable anonymously so the WebAssembly router can run. Keep authorization on protected API controllers; the route view handles client navigation.</li>
+            <li><strong>API returns HTML instead of JSON:</strong> API cookie challenges should return 401/403, not follow the browser login redirect. Check the cookie redirect events and browser Network panel.</li>
+            <li><strong>Write requests return 400:</strong> refresh the antiforgery token and confirm the <code>X-CSRF-TOKEN</code> header and antiforgery cookie are both sent.</li>
+            <li><strong>Todo requests return 401:</strong> check that the login cookie was accepted and the browser is using the same origin as the host.</li>
+            <li><strong>Admin API returns 403:</strong> the signed-in user must have the <code>Admin</code> role. Configure the seeder credentials in user secrets or environment configuration.</li>
+        </ul>
+    </section>
+</article>
